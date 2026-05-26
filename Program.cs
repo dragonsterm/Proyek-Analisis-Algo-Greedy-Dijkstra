@@ -13,8 +13,10 @@ CancellationTokenSource? _cancellationTokenSource = null;
 
 int _unoptimizedOps = 0;
 int _optimizedOps = 0;
+int _highlyOptimizedOps = 0;
 int _unoptimizedDist = 0;
 int _optimizedDist = 0; 
+int _highlyOptimizedDist = 0;
 
 bool[,] _walls = new bool[GridSize, GridSize];
 
@@ -34,8 +36,10 @@ async void StartSimulation()
 
     _unoptimizedOps = 0;
     _optimizedOps = 0;
+    _highlyOptimizedOps = 0;
     _unoptimizedDist = 0;
     _optimizedDist = 0;
+    _highlyOptimizedDist = 0;
     GenerateRandomWalls();
     UpdateHUD();
 
@@ -43,7 +47,8 @@ async void StartSimulation()
     {
         var task1 = RunUnoptimizedDijkstra(token);
         var task2 = RunOptimizedDijkstra(token);
-        await Task.WhenAll(task1, task2);
+        var task3 = RunHighlyOptimizedDijkstra(token);
+        await Task.WhenAll(task1, task2, task3);
     }
     catch (OperationCanceledException) { }
 }
@@ -94,6 +99,7 @@ void GenerateRandomWalls()
 
             Visual.UnoptGrid[x, y].BackColor = cellColor;
             Visual.OptGrid[x, y].BackColor = cellColor;
+            Visual.HighlyOptGrid[x, y].BackColor = cellColor;
         }
     }
 }
@@ -226,6 +232,71 @@ async Task RunOptimizedDijkstra(CancellationToken token)
     await DrawPathOpt(prev);
 }
 
+// 3. Highly Optimized Dijkstra (O((V+E) log V) with Lazy Deletion)
+// Menggabungkan Min-Heap dengan pengecekan node berulang dan pemotongan cabang yang sudah maksimal (Closed Set)
+async Task RunHighlyOptimizedDijkstra(CancellationToken token)
+{
+    int[,] dist = new int[GridSize, GridSize];
+    Point?[,] prev = new Point?[GridSize, GridSize];
+    bool[,] visited = new bool[GridSize, GridSize];
+    PriorityQueue<Point, int> pq = new PriorityQueue<Point, int>();
+
+    for (int x = 0; x < GridSize; x++)
+        for (int y = 0; y < GridSize; y++)
+            dist[x, y] = int.MaxValue;
+
+    dist[_startPoint.X, _startPoint.Y] = 0;
+    pq.Enqueue(_startPoint, 0);
+
+    while (pq.Count > 0)
+    {
+        token.ThrowIfCancellationRequested();
+
+        // Menyimpan priority/jarak sekaligus (TryDequeue)
+        pq.TryDequeue(out Point current, out int currentDist);
+        _highlyOptimizedOps++; 
+
+        // [OPTIMASI KETIGA]: Lazy Deletion & Closed Set
+        // Abaikan jarak lama yang tersisa dalam antrean jika kita sudah menemukan jalur lebih singkat sebelumnya
+        if (currentDist > dist[current.X, current.Y]) continue;
+        if (visited[current.X, current.Y]) continue; 
+        
+        visited[current.X, current.Y] = true;
+        UpdateHUD();
+
+        if (current == _endPoint) break;
+
+        if (current != _startPoint && current != _endPoint)
+        {
+            Visual.MainWindow.Invoke(() => Visual.HighlyOptGrid[current.X, current.Y].BackColor = Color.Teal);
+        }
+
+        var neighbors = GetNeighbors(current);
+        foreach (var n in neighbors)
+        {
+            if (visited[n.X, n.Y]) continue; // Abaikan bila node tetangga sudah diproses sepenuhnya
+
+            _highlyOptimizedOps++;
+            int altDist = dist[current.X, current.Y] + 1;
+            if (altDist < dist[n.X, n.Y])
+            {
+                dist[n.X, n.Y] = altDist;
+                prev[n.X, n.Y] = current;
+                pq.Enqueue(n, altDist);
+
+                if (n != _startPoint && n != _endPoint)
+                    Visual.MainWindow.Invoke(() => Visual.HighlyOptGrid[n.X, n.Y].BackColor = Color.MediumTurquoise);
+            }
+        }
+        await Task.Delay(DelayMs, token);
+    }
+    if (dist[_endPoint.X, _endPoint.Y] != int.MaxValue)
+        _highlyOptimizedDist = dist[_endPoint.X, _endPoint.Y];
+    
+    UpdateHUD();
+    await DrawPathHighlyOpt(prev);
+}
+
 // Rute kuning dari akhir ke awal
 async Task DrawPathUnopt(Point?[,] prev)
 {
@@ -244,6 +315,17 @@ async Task DrawPathOpt(Point?[,] prev)
     while (curr != null && curr != _startPoint)
     {
         Visual.MainWindow.Invoke(() => Visual.OptGrid[curr.Value.X, curr.Value.Y].BackColor = Color.Gold);
+        curr = prev[curr.Value.X, curr.Value.Y];
+        await Task.Delay(15);
+    }
+}
+
+async Task DrawPathHighlyOpt(Point?[,] prev)
+{
+    Point? curr = prev[_endPoint.X, _endPoint.Y];
+    while (curr != null && curr != _startPoint)
+    {
+        Visual.MainWindow.Invoke(() => Visual.HighlyOptGrid[curr.Value.X, curr.Value.Y].BackColor = Color.Gold);
         curr = prev[curr.Value.X, curr.Value.Y];
         await Task.Delay(15);
     }
@@ -273,7 +355,10 @@ void UpdateHUD()
     Visual.MainWindow.Invoke(() => {
         Visual.UnoptimizedCounterText.Text = $"Operasi (Memindai Array): {_unoptimizedOps}";
         Visual.OptimizedCounterText.Text = $"Operasi (Min-Heap): {_optimizedOps}";
+        Visual.HighlyOptimizedCounterText.Text = $"Operasi (Lazy Deletion): {_highlyOptimizedOps}";
+        
         Visual.UnoptimizedDistanceText.Text = $"Jarak: {_unoptimizedDist}";
         Visual.OptimizedDistanceText.Text = $"Jarak: {_optimizedDist}";
+        Visual.HighlyOptimizedDistanceText.Text = $"Jarak: {_highlyOptimizedDist}";
     });
 }
