@@ -149,3 +149,55 @@ public class DijkstraPathfinder
         return dist[endPoint.X, endPoint.Y];
     }
 }
+// 3. Highly Optimized Dijkstra (O((V+E) log V) with Lazy Deletion)
+    // Menggabungkan Min-Heap dengan pengecekan node berulang dan pemotongan cabang yang sudah maksimal (Closed Set)
+    public int RunHighlyOptimizedDijkstra(Point startPoint, Point endPoint, bool[,] walls, int gridSize)
+    {
+        int[,] dist = new int[gridSize, gridSize];
+        bool[,] visited = new bool[gridSize, gridSize];
+        PriorityQueue<Point, int> pq = new PriorityQueue<Point, int>();
+
+        for (int x = 0; x < gridSize; x++)
+        {
+            for (int y = 0; y < gridSize; y++)
+            {
+                dist[x, y] = int.MaxValue;
+            }
+        }
+
+        dist[startPoint.X, startPoint.Y] = 0;
+        pq.Enqueue(startPoint, 0);
+
+        while (pq.Count > 0)
+        {
+            // Menyimpan priority/jarak sekaligus (TryDequeue)
+            pq.TryDequeue(out Point current, out int currentDist);
+
+            // [OPTIMASI KETIGA]: Lazy Deletion & Closed Set
+            // Abaikan jarak lama yang tersisa dalam antrean jika kita sudah menemukan jalur lebih singkat sebelumnya
+            if (currentDist > dist[current.X, current.Y]) continue;
+            if (visited[current.X, current.Y]) continue; 
+            
+            visited[current.X, current.Y] = true;
+
+            // Target ditemukan
+            if (current == endPoint) break;
+
+            // Relaksasi Tetangga
+            var neighbors = GetNeighbors(current, walls, gridSize);
+            foreach (var n in neighbors)
+            {
+                if (visited[n.X, n.Y]) continue; // Abaikan bila node tetangga sudah diproses sepenuhnya
+
+                int altDist = dist[current.X, current.Y] + 1;
+                if (altDist < dist[n.X, n.Y])
+                {
+                    dist[n.X, n.Y] = altDist;
+                    pq.Enqueue(n, altDist);
+                }
+            }
+        }
+        
+        return dist[endPoint.X, endPoint.Y];
+    }
+}
